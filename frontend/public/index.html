@@ -342,6 +342,7 @@
       const INTERVAL_DELAY = 30; // atualiza a cada 30ms
       const TOTAL_STEPS = TOTAL_DURATION / INTERVAL_DELAY;
       let currentStep = 0;
+      let progress = 0;
 
       const progressBar = document.getElementById("progress-bar");
       const progressPercent = document.getElementById("progress-percent");
@@ -385,7 +386,7 @@
 
       const interval = setInterval(() => {
         currentStep++;
-        const progress = Math.min(100, (currentStep / TOTAL_STEPS) * 100);
+        progress = Math.min(100, (currentStep / TOTAL_STEPS) * 100);
 
         if (
           currentPhase < loadingPhases.length &&
@@ -435,10 +436,24 @@
       }
 
       window.finishProgress = () => {
+        clearInterval(interval);
         progress = 100;
         progressBar.style.width = "100%";
         progressPercent.textContent = "100%";
+        progressLabel.textContent = "Pronto!";
+        mainStatus.textContent = "Bem-vindo ao sistema!";
+        subStatus.textContent = "Redirecionando...";
         updateSteps(4, true);
+        if (splashScreen && splashScreen.parentNode) {
+          setTimeout(() => {
+            splashScreen.classList.add("fade-out");
+            setTimeout(() => {
+              if (splashScreen.parentNode) {
+                splashScreen.remove();
+              }
+            }, 500);
+          }, 300);
+        }
       };
 
       // Remove splash screen when all elements are loaded

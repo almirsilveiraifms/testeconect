@@ -198,44 +198,51 @@ const App = () => {
     console.log("|========================================|")
    
     
+    const isValidColor = (val) =>
+      typeof val === "string" &&
+      /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$/.test(val.trim());
+    const isValidAsset = (val) =>
+      typeof val === "string" && val.trim().length > 0 && !val.trim().startsWith("<");
+    const backendUrl = getBackendUrl();
+
     getPublicSetting("primaryColorLight")
       .then((color) => {
-        setPrimaryColorLight(color || "#0000FF");
+        setPrimaryColorLight(isValidColor(color) ? color.trim() : "#0000FF");
       })
       .catch((error) => {
         console.log("Error reading setting", error);
       });
     getPublicSetting("primaryColorDark")
       .then((color) => {
-        setPrimaryColorDark(color || "#39ACE7");
+        setPrimaryColorDark(isValidColor(color) ? color.trim() : "#39ACE7");
       })
       .catch((error) => {
         console.log("Error reading setting", error);
       });
     getPublicSetting("appLogoLight")
       .then((file) => {
-        setAppLogoLight(file ? getBackendUrl() + "/public/" + file : defaultLogoLight);
+        setAppLogoLight(backendUrl && isValidAsset(file) ? backendUrl + "/public/" + file : defaultLogoLight);
       })
       .catch((error) => {
         console.log("Error reading setting", error);
       });
     getPublicSetting("appLogoDark")
       .then((file) => {
-        setAppLogoDark(file ? getBackendUrl() + "/public/" + file : defaultLogoDark);
+        setAppLogoDark(backendUrl && isValidAsset(file) ? backendUrl + "/public/" + file : defaultLogoDark);
       })
       .catch((error) => {
         console.log("Error reading setting", error);
       });
     getPublicSetting("appLogoFavicon")
       .then((file) => {
-        setAppLogoFavicon(file ? getBackendUrl() + "/public/" + file : defaultLogoFavicon);
+        setAppLogoFavicon(backendUrl && isValidAsset(file) ? backendUrl + "/public/" + file : defaultLogoFavicon);
       })
       .catch((error) => {
         console.log("Error reading setting", error);
       });
     getPublicSetting("appName")
       .then((name) => {
-        setAppName(name || "Chat-flow");
+        setAppName(isValidAsset(name) ? name : "Chat-flow");
       })
       .catch((error) => {
         console.log("!==== Erro ao carregar temas: ====!", error);
@@ -264,7 +271,7 @@ const App = () => {
 
   return (
     <>
-      <Favicon url={appLogoFavicon ? getBackendUrl() + "/public/" + appLogoFavicon : defaultLogoFavicon} />
+      <Favicon url={appLogoFavicon || defaultLogoFavicon} />
       <ColorModeContext.Provider value={{ colorMode }}>
         <ThemeProvider theme={theme}>
           <QueryClientProvider client={queryClient}>
