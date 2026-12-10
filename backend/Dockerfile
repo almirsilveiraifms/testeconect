@@ -4,18 +4,23 @@ FROM node:18-alpine AS builder
 # Defina o diretório de trabalho dentro do container
 WORKDIR /app
 
+# Evita download desnecessário do Chromium (Puppeteer não é utilizado em src/)
+ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true
+
 # Copie os arquivos de definição de pacotes
 COPY package.json package-lock.json* ./
 
-# Instale as dependências de produção
-# Use 'npm ci' para garantir instalações consistentes baseadas no package-lock.json
-RUN npm ci --only=production
+# Instale todas as dependências (incluindo devDependencies para compilar TypeScript)
+RUN npm ci
 
 # Copie o restante do código da aplicação
 COPY . .
 
 # Compile o código TypeScript para JavaScript
 RUN npm run build
+
+# Remova devDependencies antes de copiar para a imagem final
+RUN npm prune --omit=dev
 
 # --- Estágio de Produção ---
 FROM node:18-alpine
@@ -28,13 +33,17 @@ COPY --from=builder /app/node_modules ./node_modules
 # Copie a aplicação compilada do estágio de build
 COPY --from=builder /app/dist ./dist
 
-# Copie package.json para referência (opcional, mas útil)
+# Copie package.json e .sequelizerc (necessário para migrations/seeds)
 COPY package.json .
+COPY .sequelizerc .
 
-# Exponha a porta que a aplicação usa (definida no .env como 4010)
+# Crie as pastas mínimas necessárias para uploads e logs
+RUN mkdir -p public/uploads public/chat-media private logs
+
+# Exponha a porta padrão (sobrescrita em runtime pela variável PORT da hospedagem)
 EXPOSE 4010
 
-# Defina variáveis de ambiente padrão (podem ser sobrescritas pelo docker-compose)
+# Defina variáveis de ambiente padrão (podem ser sobrescritas pela hospedagem)
 ENV NODE_ENV=production
 ENV PORT=4010
 

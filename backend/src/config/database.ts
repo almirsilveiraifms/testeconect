@@ -11,6 +11,16 @@ module.exports = {
     // freezeTableName: true
   },
   options: { requestTimeout: 600000, encrypt: true },
+  ...(process.env.DB_SSL === "true"
+    ? {
+        dialectOptions: {
+          ssl: {
+            require: true,
+            rejectUnauthorized: false
+          }
+        }
+      }
+    : {}),
   retry: {
     match: [
       /SequelizeConnectionError/,
