@@ -1,5 +1,10 @@
 require("../bootstrap");
 
+const parsePoolNumber = (value: string | undefined, fallback: number): number => {
+  if (value === undefined || value === "") return fallback;
+  const parsed = parseInt(value, 10);
+  return Number.isNaN(parsed) ? fallback : parsed;
+};
 
 // são paulo timezone
 
@@ -11,16 +16,17 @@ module.exports = {
     // freezeTableName: true
   },
   options: { requestTimeout: 600000, encrypt: true },
-  ...(process.env.DB_SSL === "true"
-    ? {
-        dialectOptions: {
+  dialectOptions: {
+    connectionTimeoutMillis: 10000,
+    ...(process.env.DB_SSL === "true"
+      ? {
           ssl: {
             require: true,
             rejectUnauthorized: false
           }
         }
-      }
-    : {}),
+      : {})
+  },
   retry: {
     match: [
       /SequelizeConnectionError/,
@@ -30,13 +36,13 @@ module.exports = {
       /SequelizeInvalidConnectionError/,
       /SequelizeConnectionTimedOutError/
     ],
-    max: 100
+    max: 3
   },
   pool: {
-    max: parseInt(process.env.DB_POOL_MAX) || 100,
-    min: parseInt(process.env.DB_POOL_MIN) || 15,
-    acquire: parseInt(process.env.DB_POOL_ACQUIRE) || 30000,
-    idle: parseInt(process.env.DB_POOL_IDLE) || 600000
+    max: parsePoolNumber(process.env.DB_POOL_MAX, 10),
+    min: parsePoolNumber(process.env.DB_POOL_MIN, 1),
+    acquire: parsePoolNumber(process.env.DB_POOL_ACQUIRE, 10000),
+    idle: parsePoolNumber(process.env.DB_POOL_IDLE, 600000)
   },
   dialect: process.env.DB_DIALECT || "postgres",
   timezone: 'America/Sao_Paulo',
