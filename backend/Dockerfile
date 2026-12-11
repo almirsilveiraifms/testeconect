@@ -1,8 +1,13 @@
 # Use uma imagem base oficial do Node.js LTS (Long Term Support)
-FROM node:18-alpine AS builder
+FROM node:22-alpine AS builder
 
 # Defina o diretório de trabalho dentro do container
 WORKDIR /app
+
+# Instale Git no estágio builder e redirecione SSH do GitHub para HTTPS
+RUN apk add --no-cache git && \
+    git config --global url."https://github.com/".insteadOf "ssh://git@github.com/" && \
+    git config --global url."https://github.com/".insteadOf "git@github.com:"
 
 # Evita download desnecessário do Chromium (Puppeteer não é utilizado em src/)
 ENV PUPPETEER_SKIP_CHROMIUM_DOWNLOAD=true
@@ -23,7 +28,7 @@ RUN npm run build
 RUN npm prune --omit=dev
 
 # --- Estágio de Produção ---
-FROM node:18-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 
