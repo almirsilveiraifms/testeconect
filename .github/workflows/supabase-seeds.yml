@@ -1,0 +1,145 @@
+name: Supabase seeds
+
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-seeds
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    name: Apply Sequelize seeds
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Require main branch
+        run: |
+          if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
+            echo "::error::Run this workflow from the main branch."
+            exit 1
+          fi
+
+      - name: Check out main
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies from lockfile
+        env:
+          PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
+        run: npm ci
+
+      - name: Compile backend and seeds
+        run: npm run build
+
+      - name: Verify initial records before seeding
+        env:
+          DB_DIALECT: ${{ secrets.DB_DIALECT }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASS: ${{ secrets.DB_PASS }}
+          DB_SSL: ${{ secrets.DB_SSL }}
+        run: |
+          set -Eeuo pipefail
+
+          for name in DB_DIALECT DB_HOST DB_PORT DB_NAME DB_USER DB_PASS DB_SSL; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required GitHub Secret ${name} is not configured."
+              exit 1
+            fi
+          done
+
+          node - <<'EOF'
+          const { Sequelize, QueryTypes } = require("sequelize");
+          const dbConfig = require("./dist/config/database.js");
+
+          (async () => {
+            const sequelize = new Sequelize(dbConfig);
+            try {
+              await sequelize.authenticate();
+              const [{ cnt: plansCnt }] = await sequelize.query('SELECT COUNT(*)::int AS cnt FROM "Plans" WHERE id = 1', { type: QueryTypes.SELECT });
+              const [{ cnt: companiesCnt }] = await sequelize.query('SELECT COUNT(*)::int AS cnt FROM "Companies" WHERE id = 1', { type: QueryTypes.SELECT });
+              const [{ cnt: usersCnt }] = await sequelize.query('SELECT COUNT(*)::int AS cnt FROM "Users" WHERE id = 1', { type: QueryTypes.SELECT });
+              const [{ cnt: csCnt }] = await sequelize.query('SELECT COUNT(*)::int AS cnt FROM "CompaniesSettings" WHERE "companyId" = 1', { type: QueryTypes.SELECT });
+              const [{ cnt: payCnt }] = await sequelize.query(
+                `SELECT COUNT(*)::int AS cnt FROM "Settings" WHERE "companyId" = 1 AND "key" IN ('asaas','efichavepix','eficlientid','eficlientsecret','mpaccesstoken','stripeprivatekey','asaastoken','openaikeyaudio')`,
+                { type: QueryTypes.SELECT }
+              );
+
+              console.log(`Pre-check counts -> Plans(id=1): ${plansCnt}, Companies(id=1): ${companiesCnt}, Users(id=1): ${usersCnt}, CompaniesSettings(companyId=1): ${csCnt}, PaymentSettings(companyId=1): ${payCnt}`);
+
+              if (plansCnt > 0 || companiesCnt > 0 || usersCnt > 0 || csCnt > 0 || payCnt > 0) {
+                console.error("::error::Existing initial records detected. Aborting seeds to prevent duplicates.");
+                process.exit(1);
+              }
+            } finally {
+              await sequelize.close().catch(() => {});
+            }
+          })().catch((err) => {
+            console.error(`::error::Pre-check failed (${err?.name || "Error"}): ${err?.message || "unknown error"}`);
+            process.exit(1);
+          });
+          EOF
+
+      - name: Run database seeds
+        env:
+          DB_DIALECT: ${{ secrets.DB_DIALECT }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASS: ${{ secrets.DB_PASS }}
+          DB_SSL: ${{ secrets.DB_SSL }}
+        run: |
+          set -Eeuo pipefail
+
+          log_file="${RUNNER_TEMP}/sequelize-seeds-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.log"
+          result=success
+          status=0
+
+          if npm run db:seed >"${log_file}" 2>&1; then
+            result=success
+          else
+            status=$?
+            result=failure
+          fi
+
+          seeded="$(grep -cE '^== .*: seeded \(' "${log_file}" || true)"
+          seeded="${seeded:-0}"
+
+          echo "Pre-check: passed (no duplicate initial records)"
+          echo "Compilation: success"
+          echo "Seed result: ${result}"
+          echo "Seeds executed: ${seeded}"
+          echo "Migrations executed: 0 (none)"
+          echo "Rollback executed: no"
+
+          {
+            echo "### Supabase seeds"
+            echo "- Pre-check: passed (no duplicate initial records)"
+            echo "- Compilation: success"
+            echo "- Result: ${result}"
+            echo "- Seeds executed: ${seeded}"
+            echo "- Migrations executed: 0 (none)"
+            echo "- Rollback executed: no"
+          } >>"${GITHUB_STEP_SUMMARY}"
+
+          grep -E '^== ' "${log_file}" || true
+
+          if [[ "${status}" -ne 0 ]]; then
+            echo "::error::Seed command failed; detailed output is suppressed to protect credentials."
+            exit "${status}"
+          fi
