@@ -1,0 +1,115 @@
+name: Supabase audit
+
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Read-only audit of Supabase data
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+
+      - name: Require main branch
+        run: |
+          if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
+            echo "::error::Run this workflow from the main branch."
+            exit 1
+          fi
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Install dependencies from lockfile
+        env:
+          PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
+        run: npm ci
+
+      - name: Compile backend config
+        run: npm run build
+
+      - name: Run read-only SQL audit
+        env:
+          DB_DIALECT: ${{ secrets.DB_DIALECT }}
+          DB_HOST: ${{ secrets.DB_HOST }}
+          DB_PORT: ${{ secrets.DB_PORT }}
+          DB_NAME: ${{ secrets.DB_NAME }}
+          DB_USER: ${{ secrets.DB_USER }}
+          DB_PASS: ${{ secrets.DB_PASS }}
+          DB_SSL: ${{ secrets.DB_SSL }}
+        run: |
+          set -Eeuo pipefail
+
+          for name in DB_DIALECT DB_HOST DB_PORT DB_NAME DB_USER DB_PASS DB_SSL; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required GitHub Secret ${name} is not configured."
+              exit 1
+            fi
+          done
+
+          node - <<'EOF'
+          const { Sequelize, QueryTypes } = require("sequelize");
+          const dbConfig = require("./dist/config/database.js");
+
+          (async () => {
+            const sequelize = new Sequelize(dbConfig);
+            try {
+              await sequelize.authenticate();
+
+              const [{ cnt: planCnt }] = await sequelize.query(
+                'SELECT COUNT(*)::int AS cnt FROM "Plans" WHERE id = 1',
+                { type: QueryTypes.SELECT }
+              );
+              const [{ cnt: companyCnt }] = await sequelize.query(
+                'SELECT COUNT(*)::int AS cnt FROM "Companies" WHERE id = 1 AND "planId" = 1',
+                { type: QueryTypes.SELECT }
+              );
+              const [{ cnt: adminCnt }] = await sequelize.query(
+                `SELECT COUNT(*)::int AS cnt FROM "Users" WHERE id = 1 AND email = 'admin@admin.com' AND profile = 'admin' AND super = true AND "companyId" = 1 AND "passwordHash" IS NOT NULL`,
+                { type: QueryTypes.SELECT }
+              );
+              const [{ cnt: csCnt }] = await sequelize.query(
+                'SELECT COUNT(*)::int AS cnt FROM "CompaniesSettings" WHERE "companyId" = 1',
+                { type: QueryTypes.SELECT }
+              );
+              const [{ cnt: generalSettingsCnt }] = await sequelize.query(
+                `SELECT COUNT(*)::int AS cnt FROM "Settings" WHERE (key IN ('userCreation','wtV') AND "companyId" IS NULL) OR (key IN ('hoursCloseTicketsAuto','chatBotType','acceptCallWhatsapp','userRandom','sendGreetingMessageOneQueues','sendSignMessage','sendFarewellWaitingTicket','userRating','sendGreetingAccepted','CheckMsgIsGroup','sendQueuePosition','scheduleType','acceptAudioMessageContact','enableLGPD','requiredTag','downloadLimit') AND "companyId" = 1)`,
+                { type: QueryTypes.SELECT }
+              );
+              const [{ cnt: paymentSettingsCnt }] = await sequelize.query(
+                `SELECT COUNT(*)::int AS cnt FROM "Settings" WHERE "companyId" = 1 AND key IN ('asaas','efichavepix','eficlientid','eficlientsecret','mpaccesstoken','stripeprivatekey','asaastoken','openaikeyaudio')`,
+                { type: QueryTypes.SELECT }
+              );
+              const [{ cnt: dupCnt }] = await sequelize.query(
+                `SELECT COUNT(*)::int AS cnt FROM (SELECT key, "companyId" FROM "Settings" WHERE "companyId" = 1 OR "companyId" IS NULL GROUP BY key, "companyId" HAVING COUNT(*) > 1) d`,
+                { type: QueryTypes.SELECT }
+              );
+              const [{ cnt: migrationsCnt }] = await sequelize.query(
+                'SELECT COUNT(*)::int AS cnt FROM "SequelizeMeta"',
+                { type: QueryTypes.SELECT }
+              );
+
+              console.log(`AUDIT_RESULT planCnt=${planCnt} companyCnt=${companyCnt} adminCnt=${adminCnt} csCnt=${csCnt} generalSettingsCnt=${generalSettingsCnt} paymentSettingsCnt=${paymentSettingsCnt} dupCnt=${dupCnt} migrationsCnt=${migrationsCnt}`);
+            } finally {
+              await sequelize.close().catch(() => {});
+            }
+          })().catch((err) => {
+            console.error(`::error::Audit failed (${err?.name || "Error"}): ${err?.message || "unknown error"}`);
+            process.exit(1);
+          });
+          EOF
