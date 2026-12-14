@@ -81,10 +81,23 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
 
 export const store = async (req: Request, res: Response): Promise<Response> => {
   const newCompany: CompanyData = req.body;
+  const requestUser = await User.findByPk(req.user?.id);
+
+  if (!requestUser || requestUser.super !== true) {
+    throw new AppError("Apenas super usuarios podem cadastrar empresas.", 403);
+  }
 
   const schema = Yup.object().shape({
-    name: Yup.string().required(),
-    password: Yup.string().required().min(5)
+    name: Yup.string()
+      .min(2, "Nome da empresa deve ter pelo menos 2 caracteres.")
+      .max(50, "Nome da empresa deve ter no maximo 50 caracteres.")
+      .required("Nome da empresa obrigatorio."),
+    email: Yup.string()
+      .email("Informe um e-mail valido para o administrador.")
+      .required("E-mail do administrador obrigatorio."),
+    password: Yup.string()
+      .min(5, "A senha deve ter pelo menos 5 caracteres.")
+      .required("Senha do administrador obrigatoria.")
   });
 
   try {
@@ -93,7 +106,26 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
     throw new AppError(err.message);
   }
 
-  const company = await CreateCompanyService(newCompany);
+  let company: Company;
+  try {
+    company = await CreateCompanyService(newCompany);
+  } catch (err: any) {
+    const databaseError = err?.statusCode;
+    if (databaseError?.name === "SequelizeUniqueConstraintError") {
+      const fields = new Set(
+        (databaseError.errors || []).map((item: any) => item.path)
+      );
+
+      if (fields.has("name")) {
+        throw new AppError("Ja existe uma empresa com esse nome.", 409);
+      }
+      if (fields.has("email")) {
+        throw new AppError("Ja existe um usuario com esse e-mail.", 409);
+      }
+      throw new AppError("Ja existe uma empresa ou usuario com esses dados.", 409);
+    }
+    throw err;
+  }
 
   return res.status(200).json(company);
 };

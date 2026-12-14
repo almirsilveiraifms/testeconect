@@ -71,13 +71,19 @@ const CompanySchema = Yup.object().shape({
 	name: Yup.string()
 		.min(2, "Muito curto!")
 		.max(50, "Muito longo!")
-		.required("Nome é obrigatório"),
-	email: Yup.string().email("Email inválido").required("E-mail é obrigatório"),
+		.required("Nome da empresa obrigatorio"),
+	email: Yup.string().email("E-mail invalido").required("E-mail do administrador obrigatorio"),
 	numberAttendants: Yup.number(),
 	numberConections: Yup.number(),
 });
 
-const CompanyModal = ({ open, onClose, companyId }) => {
+const CompanyCreateSchema = CompanySchema.shape({
+	passwordDefault: Yup.string()
+		.min(5, "A senha deve ter pelo menos 5 caracteres")
+		.required("Senha do administrador obrigatoria"),
+});
+
+const CompanyModal = ({ open, onClose, onSaved, companyId }) => {
 	const classes = useStyles();
 	const [company, setCompany] = useState({
 		name: "",
@@ -123,14 +129,17 @@ const CompanyModal = ({ open, onClose, companyId }) => {
 		try {
 			if (companyId) {
 				await api.put(`/companies/${companyId}`, values);
+				toast.success(i18n.t("companyModal.success"));
 			} else {
-				await api.post("/companies", values);
+				const { passwordDefault, ...companyData } = values;
+				await api.post("/companies", { ...companyData, password: passwordDefault });
+				toast.success("Empresa criada com sucesso.");
 			}
-			toast.success(i18n.t("companyModal.success"));
+			handleClose();
+			if (onSaved) onSaved();
 		} catch (err) {
 			toastError(err);
 		}
-		handleClose();
 	};
 
 	const handleMouseDown = (e) => {
@@ -190,12 +199,10 @@ const CompanyModal = ({ open, onClose, companyId }) => {
 			<Formik
 				initialValues={company}
 				enableReinitialize
-				validationSchema={CompanySchema}
-				onSubmit={(values, actions) => {
-					setTimeout(() => {
-						handleSaveCompany(values);
-						actions.setSubmitting(false);
-					}, 400);
+				validationSchema={companyId ? CompanySchema : CompanyCreateSchema}
+				onSubmit={async (values, actions) => {
+					await handleSaveCompany(values);
+					actions.setSubmitting(false);
 				}}
 			>
 				{({ values, touched, errors, isSubmitting }) => (
@@ -207,6 +214,7 @@ const CompanyModal = ({ open, onClose, companyId }) => {
 									label={i18n.t("companyModal.form.name")}
 									autoFocus
 									name="name"
+									required
 									error={touched.name && Boolean(errors.name)}
 									helperText={touched.name && errors.name}
 									variant="outlined"
@@ -240,6 +248,7 @@ const CompanyModal = ({ open, onClose, companyId }) => {
 									as={TextField}
 									label={i18n.t("companyModal.form.email")}
 									name="email"
+									required
 									error={touched.email && Boolean(errors.email)}
 									helperText={touched.email && errors.email}
 									variant="outlined"
@@ -258,6 +267,7 @@ const CompanyModal = ({ open, onClose, companyId }) => {
 								<Field
 									as={TextField}
 									name="passwordDefault"
+									required={!companyId}
 									variant="outlined"
 									margin="dense"
 									label={i18n.t("companyModal.form.passwordDefault")}
