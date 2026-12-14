@@ -1,6 +1,5 @@
 import { useState, useEffect, useContext } from "react";
 import { useHistory } from "react-router-dom";
-import { has, isArray } from "lodash";
 
 import { toast } from "react-toastify";
 
@@ -10,6 +9,7 @@ import toastError from "../../errors/toastError";
 import { socketConnection } from "../../services/socket";
 // import { useDate } from "../../hooks/useDate";
 import moment from "moment";
+import { parseLoginResponse } from "./loginResponse";
 
 const useAuth = () => {
   const history = useHistory();
@@ -104,91 +104,42 @@ const useAuth = () => {
 
     try {
       const { data } = await api.post("/auth/login", userData);
-      const {
-        user: { company },
-      } = data;
-
-      if (
-        has(company, "companieSettings") &&
-        isArray(company.companieSettings[0])
-      ) {
-        const setting = company.companieSettings[0].find(
-          (s) => s.key === "campaignsEnabled"
-        );
-        if (setting && setting.value === "true") {
-          localStorage.setItem("cshow", null); //regra pra exibir campanhas
-        }
-      }
-
-      if (
-        has(company, "companieSettings") &&
-        isArray(company.companieSettings[0])
-      ) {
-        const setting = company.companieSettings[0].find(
-          (s) => s.key === "sendSignMessage"
-        );
-
-        const signEnable = setting.value === "enable";
-
-        if (setting && setting.value === "enabled") {
-          localStorage.setItem("sendSignMessage", signEnable); //regra pra exibir campanhas
-        }
-      }
-      localStorage.setItem("profileImage", data.user.profileImage); //regra pra exibir imagem contato
+      const { token, user, dueDate, subscriptionExpired } =
+        parseLoginResponse(data);
 
       moment.locale("pt-br");
-      let dueDate;
-      if (data.user.company.id === 1) {
-        dueDate = "2999-12-31T00:00:00.000Z";
-      } else {
-        dueDate = data.user.company.dueDate;
+      if (user.profileImage != null) {
+        localStorage.setItem("profileImage", user.profileImage);
       }
-      const hoje = moment(moment()).format("DD/MM/yyyy");
-      const vencimento = moment(dueDate).format("DD/MM/yyyy");
+      localStorage.setItem("token", JSON.stringify(token));
+      if (dueDate) {
+        localStorage.setItem("companyDueDate", dueDate.format("DD/MM/yyyy"));
+      }
 
-      var diff = moment(dueDate).diff(moment(moment()).format());
+      api.defaults.headers.Authorization = "Bearer " + token;
+      setUser(user);
+      setIsAuth(true);
+      toast.success(i18n.t("auth.toasts.success"));
 
-      var before = moment(moment().format()).isBefore(dueDate);
-      var dias = moment.duration(diff).asDays();
-
-      if (before === true) {
-        localStorage.setItem("token", JSON.stringify(data.token));
-        // localStorage.setItem("public-token", JSON.stringify(data.user.token));
-        // localStorage.setItem("companyId", companyId);
-        // localStorage.setItem("userId", id);
-        localStorage.setItem("companyDueDate", vencimento);
-        api.defaults.headers.Authorization = `Bearer ${data.token}`;
-        setUser(data.user);
-        setIsAuth(true);
-        toast.success(i18n.t("auth.toasts.success"));
-        if (Math.round(dias) < 5) {
+      if (subscriptionExpired) {
+        toastError(
+          "Opss! Sua assinatura venceu " + dueDate.format("DD/MM/yyyy") +
+            ". Entre em contato com o suporte."
+        );
+      } else if (dueDate && Number(user.companyId) !== 1) {
+        const daysUntilDue = Math.round(dueDate.diff(moment()) / 86400000);
+        if (daysUntilDue < 5) {
           toast.warn(
-            `Sua assinatura vence em ${Math.round(dias)} ${
-              Math.round(dias) === 1 ? "dia" : "dias"
-            } `
+            `Sua assinatura vence em ${daysUntilDue} ${
+              daysUntilDue === 1 ? "dia" : "dias"
+            }`
           );
         }
-
-        // // Atraso para garantir que o cache foi limpo
-        // setTimeout(() => {
-        //   window.location.reload(true); // Recarregar a página
-        // }, 1000);
-
-        history.push("/tickets");
-        setLoading(false);
-      } else {
-        localStorage.setItem("token", JSON.stringify(data.token));
-        // localStorage.setItem("companyId", companyId);
-        api.defaults.headers.Authorization = `Bearer ${data.token}`;
-        setUser(data.user);
-        setIsAuth(true);
-        toastError(`Opss! Sua assinatura venceu ${vencimento}.
-Entre em contato com o Suporte para mais informações! `);
-        history.push("/financeiro");
-        setLoading(false);
       }
+      history.replace(subscriptionExpired ? "/financeiro" : "/tickets");
     } catch (err) {
       toastError(err);
+    } finally {
       setLoading(false);
     }
   };
