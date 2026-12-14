@@ -1,7 +1,8 @@
+
 import 'dotenv/config';
 import gracefulShutdown from "http-graceful-shutdown";
-import https from 'https'; // Importando https para o servidor
-import fs from 'fs'; // Para ler os arquivos do certificado
+import https from 'https';
+import fs from 'fs';
 import path from 'path';
 import app from "./app";
 import cron from "node-cron";
@@ -16,6 +17,7 @@ import sequelize from "./database";
 const classifyDbError = (err: any): string => {
   const code = err?.parent?.code || err?.original?.code || err?.code || "";
   const msg = String(err?.message || "");
+
   if (code === "28P01" || code === "28000" || /password|authentication/i.test(msg)) {
     return "AUTH_FAILURE";
   }
@@ -34,19 +36,31 @@ const classifyDbError = (err: any): string => {
   if (code === "42P01" || /relation .* does not exist/i.test(msg)) {
     return "MISSING_TABLE";
   }
+
   return "UNKNOWN_DB_ERROR";
 };
 
 const bootstrapServer = async (protocolLabel: string) => {
+  const effectiveDbUser =
+    sequelize.config.username ||
+    process.env.PGUSER ||
+    process.env.USER ||
+    "(unset)";
+
+  logger.info(`[DB] Effective PostgreSQL user: ${effectiveDbUser}`);
+
   try {
     await sequelize.authenticate();
     logger.info("[DB] PostgreSQL connection established successfully.");
   } catch (err: any) {
     const category = classifyDbError(err);
-    const code = err?.parent?.code || err?.original?.code || err?.code || "N/A";
+    const rawCode = err?.parent?.code || err?.original?.code || err?.code || "";
+    const code = /^[A-Z0-9]{5}$/.test(rawCode) ? rawCode : "N/A";
+
     logger.error(
-      `[DB] Startup connection failed (${category}, code=${code}): ${err?.message || err}`
+      `[DB] Startup connection failed (${category}, code=${code}).`
     );
+
     process.exit(1);
   }
 
@@ -57,6 +71,7 @@ const bootstrapServer = async (protocolLabel: string) => {
     });
 
     const allPromises: any[] = [];
+
     companies.map(async c => {
       const promise = StartAllWhatsAppsSessions(c.id);
       allPromises.push(promise);
@@ -73,10 +88,13 @@ const bootstrapServer = async (protocolLabel: string) => {
     logger.info(`Server started on port: ${process.env.PORT}${protocolLabel}`);
   } catch (err: any) {
     const category = classifyDbError(err);
-    const code = err?.parent?.code || err?.original?.code || err?.code || "N/A";
+    const rawCode = err?.parent?.code || err?.original?.code || err?.code || "";
+    const code = /^[A-Z0-9]{5}$/.test(rawCode) ? rawCode : "N/A";
+
     logger.error(
-      `[DB] Startup query failed (${category}, code=${code}): ${err?.message || err}`
+      `[DB] Startup query failed (${category}, code=${code}).`
     );
+
     process.exit(1);
   }
 };
@@ -120,5 +138,3 @@ if (process.env.CERTIFICADOS == "true") {
   initIO(server);
   gracefulShutdown(server);
 }
-
-
