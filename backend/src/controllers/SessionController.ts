@@ -20,16 +20,18 @@ export const store = async (req: Request, res: Response): Promise<Response> => {
 
   const io = getIO();
 
-  io.of(serializedUser.companyId.toString())
-  .emit(`company-${serializedUser.companyId}-auth`, {
-    action: "update",
-    user: {
-      id: serializedUser.id,
-      email: serializedUser.email,
-      companyId: serializedUser.companyId,
-      token: serializedUser.token
-    }
-  });
+  if (serializedUser?.companyId) {
+    io.of(serializedUser.companyId.toString())
+      .emit(`company-${serializedUser.companyId}-auth`, {
+        action: "update",
+        user: {
+          id: serializedUser.id,
+          email: serializedUser.email,
+          companyId: serializedUser.companyId,
+          token: serializedUser.token
+        }
+      });
+  }
   
 
   return res.status(200).json({

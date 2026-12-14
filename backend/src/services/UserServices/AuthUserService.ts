@@ -58,12 +58,12 @@ const AuthUserService = async ({
   const mm: number = Hr.getMinutes() * 60;
   const hora = hh + mm;
 
-  const inicio: string = user.startWork;
+  const inicio: string = user.startWork || "00:00";
   const hhinicio = Number(inicio.split(":")[0]) * 60 * 60;
   const mminicio = Number(inicio.split(":")[1]) * 60;
   const horainicio = hhinicio + mminicio;
 
-  const termino: string = user.endWork;
+  const termino: string = user.endWork || "23:59";
   const hhtermino = Number(termino.split(":")[0]) * 60 * 60;
   const mmtermino = Number(termino.split(":")[1]) * 60;
   const horatermino = hhtermino + mmtermino;
@@ -76,9 +76,11 @@ const AuthUserService = async ({
   } else if ((await user.checkPassword(password))) {
 
     const company = await Company.findByPk(user?.companyId);
-    await company.update({
-      lastLogin: new Date()
-    });
+    if (company) {
+      await company.update({
+        lastLogin: new Date()
+      });
+    }
 
   } else {
     throw new AppError("ERR_INVALID_CREDENTIALS", 401);
