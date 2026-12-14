@@ -1,0 +1,144 @@
+name: Supabase migrations
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: supabase-migrations
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    name: Build and migrate Supabase
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    defaults:
+      run:
+        working-directory: backend/
+
+    env:
+      DB_DIALECT: ${{ secrets.DB_DIALECT }}
+      DB_HOST: ${{ secrets.DB_HOST }}
+      DB_PORT: ${{ secrets.DB_PORT }}
+      DB_NAME: ${{ secrets.DB_NAME }}
+      DB_USER: ${{ secrets.DB_USER }}
+      DB_PASS: ${{ secrets.DB_PASS }}
+      DB_SSL: ${{ secrets.DB_SSL }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Validate required database secrets
+        shell: bash
+        run: |
+          for name in DB_DIALECT DB_HOST DB_PORT DB_NAME DB_USER DB_PASS DB_SSL; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing required GitHub secret: $name"
+              exit 1
+            fi
+          done
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build backend
+        run: npm run build
+
+      - name: Count applied migrations before
+        id: before
+        shell: bash
+        run: |
+          COUNT=$(node <<'NODE'
+          const { Pool } = require("pg");
+          (async () => {
+            const pool = new Pool({
+              host: process.env.DB_HOST,
+              port: Number(process.env.DB_PORT || 5432),
+              database: process.env.DB_NAME,
+              user: process.env.DB_USER,
+              password: process.env.DB_PASS,
+              ssl: process.env.DB_SSL === "true" ? { rejectUnauthorized: false } : false,
+              connectionTimeoutMillis: 15000
+            });
+            try {
+              const result = await pool.query('SELECT COUNT(*)::int AS count FROM "SequelizeMeta"');
+              process.stdout.write(String(result.rows[0].count));
+            } catch (error) {
+              if (error.code === "42P01") process.stdout.write("0");
+              else throw error;
+            } finally {
+              await pool.end();
+            }
+          })().catch(error => {
+            process.stderr.write("Unable to count migration records.\n");
+            process.exit(1);
+          });
+          NODE
+          )
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+
+      - name: Run Sequelize migrations
+        shell: bash
+        run: |
+          if npm run db:migrate > "$RUNNER_TEMP/sequelize-migrate.log" 2>&1; then
+            echo "Migration command completed successfully."
+          else
+            echo "::error::Migration command failed. CLI output was suppressed to avoid exposing connection details."
+            exit 1
+          fi
+
+      - name: Count applied migrations after
+        id: after
+        shell: bash
+        run: |
+          COUNT=$(node <<'NODE'
+          const { Pool } = require("pg");
+          (async () => {
+            const pool = new Pool({
+              host: process.env.DB_HOST,
+              port: Number(process.env.DB_PORT || 5432),
+              database: process.env.DB_NAME,
+              user: process.env.DB_USER,
+              password: process.env.DB_PASS,
+              ssl: process.env.DB_SSL === "true" ? { rejectUnauthorized: false } : false,
+              connectionTimeoutMillis: 15000
+            });
+            try {
+              const result = await pool.query('SELECT COUNT(*)::int AS count FROM "SequelizeMeta"');
+              process.stdout.write(String(result.rows[0].count));
+            } finally {
+              await pool.end();
+            }
+          })().catch(error => {
+            process.stderr.write("Unable to count migration records after execution.\n");
+            process.exit(1);
+          });
+          NODE
+          )
+          echo "count=$COUNT" >> "$GITHUB_OUTPUT"
+
+      - name: Report migration result
+        shell: bash
+        env:
+          BEFORE: ${{ steps.before.outputs.count }}
+          AFTER: ${{ steps.after.outputs.count }}
+        run: |
+          APPLIED=$((AFTER - BEFORE))
+          echo "Migrations applied in this run: $APPLIED"
+          {
+            echo "## Supabase migrations"
+            echo "- Result: success"
+            echo "- Migrations applied in this run: $APPLIED"
+            echo "- Total migrations recorded: $AFTER"
+          } >> "$GITHUB_STEP_SUMMARY"
