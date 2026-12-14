@@ -97,6 +97,7 @@ const Companies = () => {
 
     const [loading, setLoading] = useState(false);
     const [pageNumber, setPageNumber] = useState(1);
+    const [refreshCompanies, setRefreshCompanies] = useState(0);
     const [hasMore, setHasMore] = useState(false);
     const [selectedCompany, setSelectedCompany] = useState(null);
     const [deletingCompany, setDeletingCompany] = useState(null);
@@ -147,7 +148,7 @@ const Companies = () => {
             fetchCompanies();
         }, 500);
         return () => clearTimeout(delayDebounceFn);
-    }, [searchParam, pageNumber]);
+    }, [searchParam, pageNumber, refreshCompanies]);
 
 //     useEffect(() => {
 //         const companyId = user.companyId;
@@ -167,6 +168,12 @@ const Companies = () => {
     const handleCloseCompanyModal = () => {
         setSelectedCompany(null);
         setCompanyModalOpen(false);
+    };
+
+    const handleCompanySaved = () => {
+        setSearchParam("");
+        setPageNumber(1);
+        setRefreshCompanies((value) => value + 1);
     };
 
     const handleSearch = (event) => {
@@ -272,25 +279,13 @@ const Companies = () => {
             <CompanyModal
                 open={companyModalOpen}
                 onClose={handleCloseCompanyModal}
+                onSaved={handleCompanySaved}
                 aria-labelledby="form-dialog-title"
                 companyId={selectedCompany && selectedCompany.id}
             />
             <MainHeader>
                 <Title>{i18n.t("compaies.title")} ({companies.length})</Title>
-                {/* <MainHeaderButtonsWrapper>
-                    <TextField
-                        placeholder={i18n.t("contacts.searchPlaceholder")}
-                        type="search"
-                        value={searchParam}
-                        onChange={handleSearch}
-                        InputProps={{
-                            startAdornment: (
-                                <InputAdornment position="start">
-                                    <SearchIcon style={{ color: "gray" }} />
-                                </InputAdornment>
-                            ),
-                        }}
-                    />
+                {user.super === true && (
                     <Button
                         variant="contained"
                         color="primary"
@@ -298,7 +293,7 @@ const Companies = () => {
                     >
                         {i18n.t("compaies.buttons.add")}
                     </Button>
-                </MainHeaderButtonsWrapper> */}
+                )}
             </MainHeader>
             <Paper
                 className={classes.mainPaper}
