@@ -18,15 +18,15 @@ jobs:
       run:
         working-directory: backend
     steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+
       - name: Require main branch
         run: |
           if [[ "${GITHUB_REF}" != "refs/heads/main" ]]; then
             echo "::error::Run this workflow from the main branch."
             exit 1
           fi
-
-      - name: Check out main
-        uses: actions/checkout@v4
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v4
